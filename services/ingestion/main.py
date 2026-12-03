@@ -7,30 +7,83 @@ import pika
 import redis
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 
-app = FastAPI(title="ingestion")
 
-# --- config from .env ---
+# ============================================================
+# 1. APPLICATION CONFIGURATION
+# ============================================================
+
+app = FastAPI(
+    title="StudyRAG Ingestion Service",
+)
+
+# Read service connection settings from environment variables.
 RABBITMQ_URL = os.getenv("RABBITMQ_URL")
 REDIS_URL = os.getenv("REDIS_URL")
-UPLOAD_DIR = Path(os.getenv("UPLOAD_DIR", "/data/uploads"))
 
+# Directory where uploaded documents are temporarily stored.
+UPLOAD_DIR = Path(
+    os.getenv("UPLOAD_DIR", "/data/uploads")
+)
+
+# RabbitMQ queue configuration.
 QUEUE = "ingest_jobs"
 DLQ = "ingest_jobs_dlq"
-ALLOWED_EXT = {".pdf", ".pptx", ".docx"}
 
-UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+# Supported document formats.
+ALLOWED_EXT = {
+    ".pdf",
+    ".pptx",
+    ".docx",
+}
 
-r = redis.from_url(REDIS_URL, decode_responses=True)
 
+# ============================================================
+# 2. INITIALIZATION
+# ============================================================
+
+# Create the upload directory if it does not already exist.
+UPLOAD_DIR.mkdir(
+    parents=True,
+    exist_ok=True,
+)
+
+# Initialize the Redis client.
+# decode_responses=True allows Redis values to be returned as strings.
+r = redis.from_url(
+    REDIS_URL,
+    decode_responses=True,
+)
+
+
+# ============================================================
+# 3. RABBITMQ JOB PUBLISHING
+# ============================================================
 
 def _publish(msg: dict) -> None:
-    """Publish a job to the ingest_jobs queue with DLQ args."""
+    """
+    Publish an ingestion job to RabbitMQ.
+
+    The main queue is configured with a Dead Letter Queue (DLQ).
+    Messages rejected without requeueing are automatically sent
+    to the DLQ.
+
+    Persistent messages are used so that RabbitMQ can retain them
+    when the broker restarts.
+    """
+
+    # Establish a connection to RabbitMQ.
     params = pika.URLParameters(RABBITMQ_URL)
     conn = pika.BlockingConnection(params)
     ch = conn.channel()
 
-    # Declare DLQ first so the main queue can reference it.
-    ch.queue_declare(queue=DLQ, durable=True)
+    # Declare the Dead Letter Queue first.
+    ch.queue_declare(
+        queue=DLQ,
+        durable=True,
+    )
+
+    # Declare the main ingestion queue.
+    # Failed messages can be redirected to the DLQ.
     ch.queue_declare(
         queue=QUEUE,
         durable=True,
@@ -39,44 +92,113 @@ def _publish(msg: dict) -> None:
             "x-dead-letter-routing-key": DLQ,
         },
     )
+
+    # Publish the job message to the main queue.
     ch.basic_publish(
         exchange="",
         routing_key=QUEUE,
         body=json.dumps(msg),
-        properties=pika.BasicProperties(delivery_mode=2),  # persistent
+        properties=pika.BasicProperties(
+            delivery_mode=2,  # Persistent message
+        ),
     )
+
     conn.close()
 
 
+# ============================================================
+# 4. HEALTH CHECK ENDPOINT
+# ============================================================
+
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "ingestion"}
+    """
+    Check whether the ingestion API is responding.
+    """
 
+    return {
+        "status": "ok",
+        "service": "ingestion",
+    }
+
+
+# ============================================================
+# 5. DOCUMENT INGESTION ENDPOINT
+# ============================================================
 
 @app.post("/ingest")
-async def ingest(file: UploadFile = File(...), course: str = Form(...)):
+async def ingest(
+    file: UploadFile = File(...),
+    course: str = Form(...),
+):
+    """
+    Receive a document and schedule an ingestion job.
+
+    Workflow:
+        1. Validate the document extension.
+        2. Validate the course name.
+        3. Generate a unique job ID.
+        4. Save the uploaded document.
+        5. Register the job in Redis.
+        6. Publish the job to RabbitMQ.
+
+    The actual document processing is handled asynchronously
+    by the ingestion worker.
+    """
+
+    # --------------------------------------------------------
+    # Validate the uploaded document
+    # --------------------------------------------------------
+
     ext = Path(file.filename).suffix.lower()
+
     if ext not in ALLOWED_EXT:
-        raise HTTPException(415, detail=f"unsupported file type: {ext}")
+        raise HTTPException(
+            status_code=415,
+            detail=f"unsupported file type: {ext}",
+        )
+
     if not course.strip():
-        raise HTTPException(400, detail="course is required")
+        raise HTTPException(
+            status_code=400,
+            detail="course is required",
+        )
+
+    # --------------------------------------------------------
+    # Generate a unique job ID and save the document
+    # --------------------------------------------------------
 
     job_id = str(uuid.uuid4())
+
     dest = UPLOAD_DIR / f"{job_id}{ext}"
 
     contents = await file.read()
+
     if not contents:
-        raise HTTPException(400, detail="empty file")
+        raise HTTPException(
+            status_code=400,
+            detail="empty file",
+        )
+
     dest.write_bytes(contents)
 
-    # Store job status in Redis
-    r.hset(f"job:{job_id}", mapping={
-        "status": "queued",
-        "course": course,
-        "filename": file.filename,
-    })
+    # --------------------------------------------------------
+    # Register the job status in Redis
+    # --------------------------------------------------------
 
-    # Publish to RabbitMQ
+    r.hset(
+        f"job:{job_id}",
+        mapping={
+            "status": "queued",
+            "course": course,
+            "filename": file.filename,
+        },
+    )
+
+    # --------------------------------------------------------
+    # Publish the job to RabbitMQ
+    # --------------------------------------------------------
+
     _publish({
         "job_id": job_id,
         "course": course,
@@ -84,12 +206,33 @@ async def ingest(file: UploadFile = File(...), course: str = Form(...)):
         "filepath": str(dest),
     })
 
-    return {"job_id": job_id}
+    # Return the ID so the client can track the job.
+    return {
+        "job_id": job_id,
+    }
 
+
+# ============================================================
+# 6. JOB STATUS ENDPOINT
+# ============================================================
 
 @app.get("/jobs/{job_id}")
 def get_job(job_id: str):
-    job = r.hgetall(f"job:{job_id}")
+    """
+    Retrieve the current status and information of an ingestion job.
+
+    The job information is stored in Redis using the key:
+        job:<job_id>
+    """
+
+    job = r.hgetall(
+        f"job:{job_id}"
+    )
+
     if not job:
-        raise HTTPException(404, detail="job not found")
+        raise HTTPException(
+            status_code=404,
+            detail="job not found",
+        )
+
     return job

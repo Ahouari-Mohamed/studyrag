@@ -92,6 +92,8 @@ services:
       - qdrant
       - embedding
       - redis
+    volumes:
+      - reranker_cache:/app/.cache/huggingface
 
   llm-gateway:
     build: ./services/llm-gateway
@@ -118,3 +120,4 @@ volumes:
   ollama_data:
   hf_cache:
   uploads:
+  reranker_cache:
