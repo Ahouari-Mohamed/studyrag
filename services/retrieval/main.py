@@ -1,3 +1,4 @@
+
 import os
 
 import httpx
@@ -38,9 +39,14 @@ COLLECTION = os.getenv(
 
 EMBED_DIM = int(os.getenv("EMBED_DIM", "1024"))
 
-# Number of candidates initially retrieved from Qdrant.
+# Retrieve 30 candidates instead of 10.
 RETRIEVAL_CANDIDATES = int(
-    os.getenv("RETRIEVAL_CANDIDATES", "10")
+    os.getenv("RETRIEVAL_CANDIDATES", "30")
+)
+
+# Minimum number of words required in a chunk.
+MIN_CHUNK_WORDS = int(
+    os.getenv("MIN_CHUNK_WORDS", "5")
 )
 
 # Multilingual reranker model.
@@ -83,6 +89,9 @@ def get_reranker():
             RERANKER_MODEL,
             max_length=RERANKER_MAX_LENGTH,
             device="cpu",
+            automodel_args={
+                "low_cpu_mem_usage": False
+            },
         )
 
     return reranker
@@ -278,13 +287,31 @@ def search(req: SearchRequest):
 
     candidates = []
 
+    # Track normalized text to avoid exact duplicates.
+    seen_chunks = set()
+
     for hit in hits:
         payload = hit.payload or {}
         chunk_text = payload.get("text", "")
 
-        # Ignore empty chunks.
-        if not chunk_text.strip():
+        # Ignore empty chunks and chunks below the
+        # minimum word count (5 words by default).
+        if not isinstance(chunk_text, str):
             continue
+
+        if len(chunk_text.split()) < MIN_CHUNK_WORDS:
+            continue
+
+        # Normalize text before checking duplicates.
+        normalized_text = " ".join(
+            chunk_text.lower().split()
+        )
+
+        # Skip exact duplicate chunks.
+        if normalized_text in seen_chunks:
+            continue
+
+        seen_chunks.add(normalized_text)
 
         candidates.append({
             "text": chunk_text,
