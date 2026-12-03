@@ -1,4 +1,7 @@
 import os
+import re
+from collections import Counter
+from math import ceil
 from pathlib import Path
 
 import fitz
@@ -10,102 +13,123 @@ from docling.document_converter import DocumentConverter
 # 1. CHUNKING CONFIGURATION
 # ============================================================
 
-# Maximum number of tokens in each chunk.
-CHUNK_TOKENS = int(
-    os.getenv("CHUNK_TOKENS", "400")
-)
-
-# Number of tokens shared between consecutive chunks.
-CHUNK_OVERLAP = int(
-    os.getenv("CHUNK_OVERLAP", "50")
-)
-
-# Tokenizer used to measure and split text.
+CHUNK_TOKENS = int(os.getenv("CHUNK_TOKENS", "400"))
+CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "50"))
 _enc = tiktoken.get_encoding("cl100k_base")
+
+# Obvious standalone page counters such as "7 / 52".
+_PAGE_NUMBER_RE = re.compile(r"^\s*\d+\s*/\s*\d+\s*$")
 
 
 # ============================================================
 # 2. DOCLING INITIALIZATION
 # ============================================================
 
-# Docling is initialized only when a PPTX or DOCX file
-# needs to be processed.
-#
-# Keeping one converter instance avoids initializing it
-# repeatedly for every document.
-
 _converter = None
 
 
 def get_converter():
-    """
-    Initialize and return the Docling document converter.
-
-    The converter is created only once and reused for
-    subsequent document-processing operations.
-    """
-
+    """Initialize the Docling converter once and reuse it."""
     global _converter
 
     if _converter is None:
-        print(
-            "[parser] Initializing Docling...",
-            flush=True,
-        )
-
+        print("[parser] Initializing Docling...", flush=True)
         _converter = DocumentConverter()
-
-        print(
-            "[parser] Docling initialized successfully.",
-            flush=True,
-        )
+        print("[parser] Docling initialized successfully.", flush=True)
 
     return _converter
 
 
 # ============================================================
-# 3. TEXT CHUNKING
+# 3. TEXT CLEANING AND CHUNKING
 # ============================================================
 
+def _normalize_block(text: str) -> str:
+    """Normalize whitespace without changing the extracted characters."""
+    text = text.replace("\u00a0", " ").replace("\u00ad", "")
+    lines = [re.sub(r"\s+", " ", line).strip() for line in text.splitlines()]
+    return " ".join(line for line in lines if line)
+
+
 def _split_text(text: str) -> list[str]:
-    """
-    Split extracted text into overlapping token-based chunks.
-
-    Example with:
-        CHUNK_TOKENS = 400
-        CHUNK_OVERLAP = 50
-
-    Chunk 1: tokens 0–399
-    Chunk 2: tokens 350–749
-    Chunk 3: tokens 700–1099
-
-    The overlap helps preserve context between chunks.
-    """
-
+    """Split one long text block into overlapping token windows."""
     tokens = _enc.encode(text)
+    if not tokens:
+        return []
 
     chunks = []
-    start = 0
+    step = max(1, CHUNK_TOKENS - CHUNK_OVERLAP)
 
-    while start < len(tokens):
+    for start in range(0, len(tokens), step):
+        piece = _enc.decode(tokens[start:start + CHUNK_TOKENS]).strip()
+        if piece:
+            chunks.append(piece)
+        if start + CHUNK_TOKENS >= len(tokens):
+            break
 
-        end = start + CHUNK_TOKENS
+    return chunks
 
-        chunk = _enc.decode(
-            tokens[start:end]
-        )
 
-        chunks.append(chunk)
+def _chunk_paragraphs(paragraphs: list[tuple[str, int | None]]) -> list[dict]:
+    """
+    Combine short paragraphs/elements and split long content near paragraph
+    boundaries. The page value is the page where each chunk starts.
+    """
+    chunks = []
+    current_parts = []
+    current_tokens = 0
+    current_page = None
 
-        # Move forward while keeping the configured overlap.
-        start += CHUNK_TOKENS - CHUNK_OVERLAP
+    def emit():
+        nonlocal current_parts, current_tokens, current_page
 
-    # Remove empty chunks and surrounding whitespace.
-    return [
-        chunk.strip()
-        for chunk in chunks
-        if chunk.strip()
-    ]
+        text = "\n".join(part for part in current_parts if part).strip()
+        if text:
+            chunks.append({"text": text, "page": current_page})
+
+        # Keep a small tail as overlap for the next chunk.
+        tail = _enc.encode(text)[-CHUNK_OVERLAP:] if CHUNK_OVERLAP > 0 else []
+        overlap_text = _enc.decode(tail).strip() if tail else ""
+        current_parts = [overlap_text] if overlap_text else []
+        current_tokens = len(tail)
+        current_page = None
+
+    for paragraph, page in paragraphs:
+        paragraph = paragraph.strip()
+        if not paragraph:
+            continue
+
+        tokens = _enc.encode(paragraph)
+        if not tokens:
+            continue
+
+        # A single oversized paragraph must be split independently.
+        if len(tokens) > CHUNK_TOKENS:
+            if current_parts:
+                emit()
+
+            pieces = _split_text(paragraph)
+            for index, piece in enumerate(pieces):
+                chunks.append({"text": piece, "page": page})
+            current_parts = []
+            current_tokens = 0
+            current_page = None
+            continue
+
+        if current_parts and current_tokens + len(tokens) > CHUNK_TOKENS:
+            emit()
+
+        if current_page is None:
+            current_page = page
+
+        current_parts.append(paragraph)
+        current_tokens += len(tokens)
+
+    text = "\n".join(part for part in current_parts if part).strip()
+    if text:
+        chunks.append({"text": text, "page": current_page})
+
+    return chunks
 
 
 # ============================================================
@@ -114,57 +138,71 @@ def _split_text(text: str) -> list[str]:
 
 def _parse_pdf(path: str) -> list[dict]:
     """
-    Extract text from a PDF using PyMuPDF.
-
-    Processing is performed page by page.
-
-    Each generated chunk contains:
-        - text: extracted text
-        - page: original PDF page number
-
-    Note:
-        This implementation extracts selectable PDF text.
-        Scanned PDFs requiring OCR are not supported here.
+    Extract PDF text blocks in reading order, remove obvious repeated
+    page furniture, then chunk across page boundaries. Scanned PDFs
+    still require OCR and are not supported by this parser.
     """
+    print(f"[parser] Extracting PDF with PyMuPDF: {path}", flush=True)
 
-    print(
-        f"[parser] Extracting PDF with PyMuPDF: {path}",
-        flush=True,
-    )
-
-    chunks = []
+    page_blocks = []
     total_characters = 0
 
     with fitz.open(path) as pdf:
-
-        print(
-            f"[parser] PDF pages: {len(pdf)}",
-            flush=True,
-        )
+        page_count = len(pdf)
+        print(f"[parser] PDF pages: {page_count}", flush=True)
 
         for page_index, page in enumerate(pdf):
-
-            # PDF page numbers start at 1 for users.
             page_number = page_index + 1
+            blocks_for_page = []
 
-            # Extract selectable text from the current page.
-            text = page.get_text("text").strip()
+            # Text blocks preserve paragraph-like grouping better than
+            # extracting the entire page as one flat string.
+            for block in page.get_text("blocks", sort=True):
+                if len(block) < 5 or (len(block) > 6 and block[6] != 0):
+                    continue
 
-            # Ignore pages without extractable text.
-            if not text:
-                continue
+                text = _normalize_block(block[4])
+                if not text or _PAGE_NUMBER_RE.match(text):
+                    continue
 
-            total_characters += len(text)
-
-            # Split the page text into overlapping chunks.
-            for piece in _split_text(text):
-
-                chunks.append({
-                    "text": piece,
+                total_characters += len(text)
+                blocks_for_page.append({
+                    "text": text,
                     "page": page_number,
+                    "top": float(block[1]),
+                    "bottom": float(block[3]),
+                    "page_height": float(page.rect.height),
                 })
 
-    # Reject documents where no selectable text was extracted.
+            page_blocks.append(blocks_for_page)
+
+    # Remove only exact text blocks repeated in the top/bottom margin
+    # on several pages. This avoids deleting repeated terms in body text.
+    furniture_counts = Counter()
+    for blocks in page_blocks:
+        for block in blocks:
+            in_margin = (
+                block["top"] <= 55
+                or block["bottom"] >= block["page_height"] - 45
+            )
+            if in_margin and len(block["text"]) <= 120:
+                furniture_counts[block["text"]] += 1
+
+    repeat_threshold = max(3, ceil(page_count * 0.30))
+    repeated_furniture = {
+        text for text, count in furniture_counts.items()
+        if count >= repeat_threshold
+    }
+
+    paragraphs = []
+    for blocks in page_blocks:
+        for block in blocks:
+            if block["text"] in repeated_furniture:
+                continue
+            paragraphs.append((block["text"], block["page"]))
+
+    chunks = _chunk_paragraphs(paragraphs)
+
     if not chunks:
         raise ValueError(
             f"No selectable text extracted from PDF: {path}. "
@@ -176,7 +214,6 @@ def _parse_pdf(path: str) -> list[dict]:
         f"{len(chunks)} chunks",
         flush=True,
     )
-
     return chunks
 
 
@@ -185,56 +222,28 @@ def _parse_pdf(path: str) -> list[dict]:
 # ============================================================
 
 def _parse_with_docling(path: str) -> list[dict]:
-    """
-    Extract content from PPTX and DOCX documents using Docling.
-
-    Docling provides structured document elements.
-
-    Each generated chunk contains:
-        - text: extracted text
-        - page: page number when available
-
-    Unlike PDF parsing, the document is traversed through
-    its structured items rather than manually page by page.
-    """
-
+    """Extract structured text with Docling and combine short elements."""
     converter = get_converter()
-
-    print(
-        f"[parser] Parsing with Docling: {path}",
-        flush=True,
-    )
+    print(f"[parser] Parsing with Docling: {path}", flush=True)
 
     result = converter.convert(path)
+    paragraphs = []
 
-    doc = result.document
-
-    chunks = []
-
-    # Iterate over the structured document elements.
-    for item, _level in doc.iterate_items():
-
+    for item, _level in result.document.iterate_items():
         text = getattr(item, "text", None)
-
-        # Ignore elements without usable text.
         if not text or not text.strip():
             continue
 
-        # Extract page information when available.
         page = None
+        provenance = getattr(item, "prov", None)
+        if provenance:
+            page = provenance[0].page_no
 
-        if getattr(item, "prov", None):
-            page = item.prov[0].page_no
+        normalized = _normalize_block(text)
+        if normalized:
+            paragraphs.append((normalized, page))
 
-        # Split each extracted element into chunks.
-        for piece in _split_text(text):
-
-            chunks.append({
-                "text": piece,
-                "page": page,
-            })
-
-    return chunks
+    return _chunk_paragraphs(paragraphs)
 
 
 # ============================================================
@@ -242,45 +251,20 @@ def _parse_with_docling(path: str) -> list[dict]:
 # ============================================================
 
 def parse_and_chunk(path: str) -> list[dict]:
-    """
-    Parse a document and return its text chunks.
-
-    The parser is selected according to the file extension.
-
-    Supported formats:
-        - PDF  -> PyMuPDF
-        - PPTX -> Docling
-        - DOCX -> Docling
-
-    Returns:
-        A list of dictionaries containing text and page metadata.
-    """
-
-    print(
-        f"[parser] Processing: {path}",
-        flush=True,
-    )
+    """Parse a supported document and return text chunks with page metadata."""
+    print(f"[parser] Processing: {path}", flush=True)
 
     extension = Path(path).suffix.lower()
 
-    # Select the appropriate parser.
     if extension == ".pdf":
-
         chunks = _parse_pdf(path)
-
     elif extension in {".pptx", ".docx"}:
-
         chunks = _parse_with_docling(path)
-
     else:
-
-        raise ValueError(
-            f"Unsupported file extension: {extension}"
-        )
+        raise ValueError(f"Unsupported file extension: {extension}")
 
     print(
         f"[parser] Extracted {len(chunks)} chunks from {path}",
         flush=True,
     )
-
     return chunks
