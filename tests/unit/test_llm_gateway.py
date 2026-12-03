@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 
-SERVICE_DIR = Path(__file__).resolve().parents[1] / "services" / "llm-gateway"
+SERVICE_DIR = Path(__file__).resolve().parents[2] / "services" / "llm-gateway"
 sys.path.insert(0, str(SERVICE_DIR))
 
 import main  # noqa: E402

@@ -58,10 +58,12 @@ Malformed requests (including invalid temperature or missing messages) receive t
 
 ## Verification
 
-Install development dependencies with `pip install -r services/llm-gateway/requirements-dev.txt`, then run the unit and endpoint checks with `python -m pytest tests/test_llm_gateway.py tests/test_llm_gateway_integration.py -q` from the repository root. The live Ollama checks are skipped by default. With Ollama running and `qwen2.5:3b` available, enable them in PowerShell with `$env:RUN_LLM_INTEGRATION='1'; $env:OLLAMA_BASE_URL='http://localhost:11434/v1'` before running pytest. The fallback integration check simulates a pre-token Groq failure, then sends the fallback request to the real Ollama model; it does not make a cloud request.
+Install development dependencies with `pip install -r services/llm-gateway/requirements-dev.txt`, then run the no-network unit and API checks with `python -m pytest tests/unit -q` from the repository root. The live Ollama integration checks are skipped by default. Start Ollama with `docker compose --profile local-llm up -d ollama ollama-init`; after `qwen2.5:3b` is available, enable the checks in PowerShell with `$env:RUN_LLM_INTEGRATION='1'; $env:OLLAMA_BASE_URL='http://localhost:11434/v1'` and run `python -m pytest tests/integration -q`. The fallback integration check simulates a pre-token Groq failure, then sends the fallback request to the real local Ollama model; it does not make a cloud request.
 
 For the streaming benchmark, start the gateway and run `python tools/bench_llm.py` from the repository root. Set `LLM_BENCH_PROVIDERS` to the provider IDs you want to measure. Results are written to `eval/results/llm_bench.csv`; run with working server-side keys for cloud measurements.
 
 To regenerate the benchmark chart from the CSV, install development dependencies and run `python tools/plot_llm_bench.py`. It writes `eval/results/llm_bench.png` for the report.
 
 To compare the three small local models on language matching, source citations, and abstention, run `python tools/eval_llm_prompt.py` from the repository root with Ollama available. The script saves all prompts' raw answers and elapsed time to `eval/results/model_quality.csv`.
+
+The Member 3 report section, including the benchmark graph, is in `docs/report/llm_gateway.md`.
