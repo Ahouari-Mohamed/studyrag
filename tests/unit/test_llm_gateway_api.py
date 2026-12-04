@@ -20,7 +20,6 @@ def test_providers_endpoint_lists_all_five_providers():
         "groq",
         "gemini",
         "openrouter",
-        "mistral",
     }
 
 

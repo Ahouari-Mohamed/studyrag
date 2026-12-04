@@ -94,7 +94,9 @@ services:
       - redis
 
   llm-gateway:
-    build: ./services/llm-gateway
+    build:
+      context: .
+      dockerfile: services/llm-gateway/Dockerfile
     env_file: .env
     ports: ["8004:8000"]
 

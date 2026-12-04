@@ -20,7 +20,7 @@ PROVIDERS: dict[str, dict[str, object]] = {
     },
     "gemini": {
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
-        "model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+        "model": os.getenv("GEMINI_MODEL", "gemini-3.5-flash"),
         "needs_key": True,
         "env_key": "GEMINI_API_KEY",
         "timeout": 30.0,
@@ -31,13 +31,6 @@ PROVIDERS: dict[str, dict[str, object]] = {
         "needs_key": True,
         "env_key": "OPENROUTER_API_KEY",
         "timeout": 45.0,
-    },
-    "mistral": {
-        "base_url": "https://api.mistral.ai/v1",
-        "model": os.getenv("MISTRAL_MODEL", "mistral-small-latest"),
-        "needs_key": True,
-        "env_key": "MISTRAL_API_KEY",
-        "timeout": 30.0,
     },
 }
 

@@ -12,9 +12,8 @@ This service is the only StudyRAG component that calls language models. The othe
 | Groq | `openai/gpt-oss-20b` | `GROQ_API_KEY` |
 | Gemini | `gemini-2.5-flash` | `GEMINI_API_KEY` |
 | OpenRouter | `openrouter/free` | `OPENROUTER_API_KEY` |
-| Mistral | `mistral-small-latest` | `MISTRAL_API_KEY` |
 
-Ollama uses `OLLAMA_BASE_URL` (default `http://ollama:11434/v1`) and `OLLAMA_MODEL`. Cloud model overrides are `GROQ_MODEL`, `GEMINI_MODEL`, `OPENROUTER_MODEL`, and `MISTRAL_MODEL`. Create keys in the respective provider consoles (GroqCloud, Google AI Studio, OpenRouter, and Mistral Studio), then place them in the untracked local `.env` file. Never commit keys. A caller may provide a key for the selected provider in the `X-Api-Key` header; it is used for that request only and is not logged or persisted.
+Ollama uses `OLLAMA_BASE_URL` (default `http://ollama:11434/v1`) and `OLLAMA_MODEL`. Cloud model overrides are `GROQ_MODEL`, `GEMINI_MODEL` and `OPENROUTER_MODEL`. Create keys in the respective provider consoles (GroqCloud, Google AI Studio and OpenRouter), then place them in the untracked local `.env` file. Never commit keys. A caller may provide a key for the selected provider in the `X-Api-Key` header; it is used for that request only and is not logged or persisted.
 
 ## API
 
