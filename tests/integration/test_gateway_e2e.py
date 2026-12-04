@@ -18,15 +18,16 @@ TEST_PROVIDER = os.getenv(
 def test_complete_rag_pipeline():
 
     payload = {
-        "question": "Explain the TCP three-way handshake",
+        "question": "Explique le fonctionnement du protocole TCP.",
         "course": None,
         "top_k": 3,
         "provider": TEST_PROVIDER,
+        "history": [],
     }
 
     events = []
 
-    print("\nSending question to StudyRAG gateway...\n")
+    print("\nEnvoi de la question au gateway StudyRAG...\n")
 
     with httpx.Client(timeout=180.0) as client:
 
@@ -68,7 +69,7 @@ def test_complete_rag_pipeline():
 
                 elif event["type"] == "sources":
 
-                    print("\n\nRetrieved sources:")
+                    print("\n\nSources récupérées :")
 
                     for source in event.get("sources", []):
 
@@ -79,25 +80,25 @@ def test_complete_rag_pipeline():
 
                 elif event["type"] == "done":
 
-                    print("\n\nGeneration completed.")
+                    print("\n\nGénération terminée.")
 
                     print(
-                        "Provider:",
+                        "Fournisseur :",
                         event.get("provider_used"),
                     )
 
                     print(
-                        "Model:",
+                        "Modèle :",
                         event.get("model"),
                     )
 
                     print(
-                        "Fallback:",
+                        "Fallback :",
                         event.get("fallback"),
                     )
 
                     print(
-                        "Total time:",
+                        "Temps total :",
                         event.get("total_ms"),
                         "ms",
                     )
@@ -105,11 +106,11 @@ def test_complete_rag_pipeline():
                 elif event["type"] == "error":
 
                     raise AssertionError(
-                        f"Gateway returned an error: {event}"
+                        f"Erreur retournée par le gateway : {event}"
                     )
 
     # ------------------------------------------
-    # Validate events
+    # Validation des événements
     # ------------------------------------------
 
     event_types = [
@@ -132,30 +133,30 @@ def test_complete_rag_pipeline():
         if event["type"] == "done"
     ]
 
-    # Must receive generated text
-    assert token_events, "No answer tokens received."
+    # Vérifier que le modèle a généré une réponse
+    assert token_events, "Aucun token de réponse reçu."
 
     answer = "".join(
         event.get("text", "")
         for event in token_events
     )
 
-    assert answer.strip(), "Generated answer is empty."
+    assert answer.strip(), "La réponse générée est vide."
 
-    # Must receive sources
-    assert source_events, "No sources event received."
+    # Vérifier que les sources ont été retournées
+    assert source_events, "Aucun événement de sources reçu."
 
     sources = source_events[-1].get("sources", [])
 
-    assert sources, "No documents were retrieved."
+    assert sources, "Aucun document n'a été récupéré."
 
-    # Must receive completion metadata
-    assert done_events, "No completion event received."
+    # Vérifier les métadonnées de fin
+    assert done_events, "Aucun événement de fin reçu."
 
     assert "sources" in event_types
     assert "done" in event_types
 
-    print("\n========== TEST PASSED ==========")
-    print("Answer length:", len(answer))
-    print("Sources retrieved:", len(sources))
-    print("Events received:", event_types)
+    print("\n========== TEST RÉUSSI ==========")
+    print("Longueur de la réponse :", len(answer))
+    print("Nombre de sources :", len(sources))
+    print("Événements reçus :", event_types)
