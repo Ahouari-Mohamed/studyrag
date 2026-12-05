@@ -1,0 +1,6 @@
+{
+  "name": "Quri",
+  "description": "AI-powered course study companion and interactive lecture tutor for Data Science and SQL.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,291 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  html {
+    zoom: 0.8;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background-color: #090a0d;
+    color: #f4f4f5;
+  }
+
+  code,
+  pre,
+  kbd,
+  samp {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+}
+
+.bg-dot-matrix {
+  background-color: #090a0d;
+  background-image:
+    radial-gradient(circle at 68% 18%, rgba(30, 58, 95, 0.24) 0%, rgba(16, 32, 54, 0.08) 38%, transparent 66%),
+    radial-gradient(circle at 32% 72%, rgba(20, 42, 74, 0.18) 0%, transparent 55%),
+    radial-gradient(rgba(255, 255, 255, 0.11) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+  background-position: 0 0, 0 0, 12px 12px;
+}
+
+/* Custom slim dark scrollbar matching the sidebar */
+.quri-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.quri-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.quri-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.24);
+  border-radius: 9999px;
+}
+
+.quri-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.38);
+}
+
+/* Markdown prose formatting inside Quri assistant responses */
+.quri-markdown {
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  color: #e4e4e7;
+}
+
+.quri-markdown > *:first-child {
+  margin-top: 0;
+}
+
+.quri-markdown > *:last-child {
+  margin-bottom: 0;
+}
+
+.quri-markdown h1,
+.quri-markdown h2,
+.quri-markdown h3,
+.quri-markdown h4 {
+  color: #ffffff;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.quri-markdown h1 {
+  font-size: 1.25rem;
+}
+
+.quri-markdown h2 {
+  font-size: 1.1rem;
+}
+
+.quri-markdown h3 {
+  font-size: 1rem;
+}
+
+.quri-markdown p {
+  margin-top: 0.625rem;
+  margin-bottom: 0.625rem;
+}
+
+.quri-markdown ul,
+.quri-markdown ol {
+  margin-top: 0.5rem;
+  margin-bottom: 0.75rem;
+  padding-left: 1.375rem;
+}
+
+.quri-markdown ul {
+  list-style-type: disc;
+}
+
+.quri-markdown ol {
+  list-style-type: decimal;
+}
+
+.quri-markdown li {
+  margin-top: 0.25rem;
+  margin-bottom: 0.25rem;
+}
+
+.quri-markdown li::marker {
+  color: #71717a;
+}
+
+.quri-markdown strong {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.quri-markdown code:not(pre code) {
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0.375rem;
+  padding: 0.125rem 0.375rem;
+  font-size: 0.8125rem;
+  color: #93c5fd;
+}
+
+.quri-markdown pre {
+  margin-top: 0.75rem;
+  margin-bottom: 0.875rem;
+  border-radius: 0.75rem;
+  background-color: #0d0e12;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  overflow-x: auto;
+  padding: 0.875rem 1rem;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: #e4e4e7;
+}
+
+.quri-markdown blockquote {
+  margin-top: 0.75rem;
+  margin-bottom: 0.75rem;
+  padding: 0.625rem 0.875rem;
+  border-radius: 0.625rem;
+  background-color: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #d4d4d8;
+}
+
+.quri-markdown table {
+  width: 100%;
+  margin-top: 0.75rem;
+  margin-bottom: 0.875rem;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.quri-markdown th,
+.quri-markdown td {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 0.5rem 0.75rem;
+  text-align: left;
+}
+
+.quri-markdown th {
+  background-color: rgba(255, 255, 255, 0.04);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.quri-markdown hr {
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  margin: 1rem 0;
+}
+
+@keyframes ragShimmerSweep {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes ragNodePop {
+  0% {
+    transform: scale(0.82);
+    opacity: 0.6;
+  }
+  65% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ragPulseRing {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+@keyframes ragSpineFlow {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(220%);
+    opacity: 0;
+  }
+}
+
+@keyframes ragStepEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.rag-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.08) 20%,
+    rgba(255, 255, 255, 0.45) 50%,
+    rgba(255, 255, 255, 0.08) 80%
+  );
+  background-size: 200% 100%;
+  animation: ragShimmerSweep 1.5s ease-in-out infinite;
+}
+
+.rag-node-pop {
+  animation: ragNodePop 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.rag-pulse-ring {
+  animation: ragPulseRing 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.rag-spine-flow {
+  animation: ragSpineFlow 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.rag-step-enter {
+  animation: ragStepEnter 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rag-shimmer,
+  .rag-node-pop,
+  .rag-pulse-ring,
+  .rag-spine-flow,
+  .rag-step-enter {
+    animation: none;
+  }
+}
+
